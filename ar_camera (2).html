@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>เกมชีววิทยา AR Camera - Biology AR Quest</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MediaPipe Hands & Camera Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <!-- Font Google -->
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght=0,300;0,400;0,600;0,700;1,400&family=Prompt:wght=300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Prompt', 'Chakra Petch', sans-serif;
+            overflow: hidden;
+            background-color: #022c22; /* พื้นหลังสีเขียวเข้มสไตล์แล็บชีววิทยา */
+        }
+        .neon-border {
+            box-shadow: 0 0 15px rgba(16, 185, 129, 0.4), inset 0 0 15px rgba(16, 185, 129, 0.2);
+        }
+        .neon-border-correct {
+            box-shadow: 0 0 25px rgba(34, 197, 94, 0.6), inset 0 0 15px rgba(34, 197, 94, 0.3);
+        }
+        .neon-border-wrong {
+            box-shadow: 0 0 25px rgba(239, 68, 68, 0.6), inset 0 0 15px rgba(239, 68, 68, 0.3);
+        }
+        .neon-text-green {
+            text-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+        }
+        .glass-panel {
+            background: rgba(6, 78, 59, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(110, 231, 183, 0.15);
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative text-emerald-50 flex flex-col justify-center items-center">
+
+    <!-- ฟรอนต์เอนด์เว็บแคม (ซ่อนอยู่และดึงภาพไปวาดบน Canvas) -->
+    <video id="webcam" class="hidden" autoplay playsinline></video>
+
+    <!-- Canvas พื้นหลังเล่นเกม (ภาพกล้อง + แอนิเมชันมือ) -->
+    <canvas id="game-canvas" class="absolute inset-0 w-full h-full object-cover z-0"></canvas>
+
+    <!-- UI Overlay ทั้งหมดครอบทับกล้อง -->
+    <div id="ui-container" class="absolute inset-0 z-10 flex flex-col justify-between p-4 sm:p-6 w-full h-full pointer-events-none">
+
+        <!-- HEADER BAR: ข้อมูลทั่วไป -->
+        <header id="game-header" class="w-full flex justify-between items-center transition-all duration-500 transform -translate-y-20 opacity-0 pointer-events-auto">
+            <div class="glass-panel px-4 py-2 rounded-2xl flex items-center gap-3 border border-emerald-500/30 shadow-lg">
+                <div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div>
+                <span class="text-sm font-semibold tracking-wider text-emerald-400">BIOTECH CAMERA ACTIVE</span>
+            </div>
+            
+            <div class="flex gap-4">
+                <div class="glass-panel px-5 py-2 rounded-2xl flex flex-col items-center border border-emerald-500/30">
+                    <span class="text-[10px] text-emerald-300 font-medium">คะแนนรวม</span>
+                    <span id="score-display" class="text-xl font-bold text-emerald-400 tracking-widest neon-text-green">000</span>
+                </div>
+                <div class="glass-panel px-5 py-2 rounded-2xl flex flex-col items-center border border-emerald-500/30">
+                    <span class="text-[10px] text-emerald-300 font-medium">ข้อที่</span>
+                    <span id="progress-display" class="text-xl font-bold text-teal-400 tracking-wider">0 / 5</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- MAIN PANEL: บอร์ดสเตตต่าง ๆ -->
+        <main class="w-full max-w-4xl mx-auto flex flex-col items-center justify-center flex-grow py-4">
+            
+            <!-- 1. หน้าแรก (Home Screen) -->
+            <section id="screen-home" class="w-full max-w-lg glass-panel p-8 rounded-3xl border border-emerald-500/30 text-center pointer-events-auto flex flex-col items-center shadow-2xl transition-all duration-500">
+                <div class="w-20 h-20 bg-gradient-to-tr from-emerald-500 to-teal-600 rounded-2xl flex items-center justify-center mb-6 shadow-lg shadow-emerald-500/20 animate-bounce">
+                    <!-- ไอคอนกล้องจุลทรรศน์ / ชีวภาพ -->
+                    <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path>
+                    </svg>
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 via-teal-300 to-green-400 mb-2">
+                    BIOLOGY AR QUEST
+                </h1>
+                <p class="text-sm text-emerald-200 mb-8 max-w-xs leading-relaxed">
+                    มิติใหม่แห่งการประลองวิชาชีววิทยา! เปิดกล้อง สแกนกระดูกนิ้วมือเพื่อชี้ตอบคำถามเชิงลึกวิชาชีวิตและเซลล์
+                </p>
+
+                <!-- สถานะการตรวจจับกล้อง & โมเดล -->
+                <div id="loader-container" class="w-full space-y-4 mb-6">
+                    <div class="flex items-center justify-center gap-2 text-emerald-400 text-sm">
+                        <svg class="animate-spin h-5 w-5" viewBox="0 0 24 24" fill="none">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span id="loading-status">กำลังตรวจเช็กสภาพแวดล้อมแล็บและโหลดระบบ AI ตรวจจับมือ...</span>
+                    </div>
+                </div>
+
+                <!-- ปุ่มเริ่มเกม -->
+                <button id="btn-start-game" disabled class="w-full py-4 px-8 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 font-bold text-lg text-white shadow-lg shadow-teal-500/20 hover:shadow-emerald-500/30 opacity-50 cursor-not-allowed transform hover:scale-105 transition-all duration-300 focus:outline-none">
+                    เริ่มทำการทดลองเลย!
+                </button>
+                
+                <p class="text-[11px] text-emerald-400/60 mt-4 leading-relaxed">
+                    *กรุณาอนุญาตสิทธิ์เข้าถึงกล้องเว็บแคมเพื่อส่องกล้องสแกนมือเล่นรูปแบบ AR
+                </p>
+            </section>
+
+            <!-- 2. หน้าเตรียมนับถอยหลัง (Countdown Screen) -->
+            <section id="screen-countdown" class="hidden flex flex-col items-center justify-center">
+                <div class="w-40 h-40 rounded-full glass-panel border border-emerald-400 flex items-center justify-center text-8xl font-black text-emerald-400 shadow-[0_0_50px_rgba(16,185,129,0.5)] animate-ping-slow">
+                    <span id="countdown-number">3</span>
+                </div>
+                <h2 class="text-xl font-bold tracking-widest text-emerald-300 mt-8 uppercase">เตรียมส่องกล้องสแกนฝ่ามือของคุณ!</h2>
+            </section>
+
+            <!-- 3. หน้าเล่นเกมหลัก (Game Screen) -->
+            <section id="screen-play" class="hidden w-full flex flex-col items-center gap-6">
+                <!-- แถบเวลาถอยหลัง -->
+                <div class="w-full max-w-xl glass-panel h-4 rounded-full overflow-hidden p-0.5 border border-emerald-500/20">
+                    <div id="timer-progress" class="h-full bg-gradient-to-r from-rose-500 via-yellow-500 to-emerald-400 rounded-full transition-all duration-100 ease-linear" style="width: 100%;"></div>
+                </div>
+
+                <!-- แผงโจทย์คำถามชีววิทยา -->
+                <div id="question-card" class="w-full max-w-xl glass-panel px-8 py-10 rounded-3xl border border-emerald-400/40 text-center shadow-2xl relative overflow-hidden transition-all duration-300">
+                    <div class="absolute -top-10 -left-10 w-32 h-32 bg-emerald-500/10 rounded-full blur-2xl"></div>
+                    <div class="absolute -bottom-10 -right-10 w-32 h-32 bg-teal-500/10 rounded-full blur-2xl"></div>
+                    
+                    <span class="text-xs tracking-wider uppercase text-emerald-400 font-bold mb-2 block">วิเคราะห์โครงสร้างสิ่งมีชีวิต</span>
+                    <h2 id="question-text" class="text-2xl sm:text-3xl font-bold text-white leading-relaxed">หน่วยโครงสร้างพื้นฐานที่เล็กที่สุดของสิ่งมีชีวิตคืออะไร?</h2>
+                </div>
+
+                <!-- แผงตัวเลือกคำตอบ 4 ช่อง -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full max-w-2xl pointer-events-auto">
+                    <!-- ปุ่มคำตอบ A -->
+                    <button id="ans-btn-0" class="ans-btn glass-panel p-5 rounded-2xl border-2 border-slate-700/50 hover:border-emerald-400 flex flex-col items-center justify-center transition-all duration-200 transform hover:scale-[1.01] active:scale-95 group relative overflow-hidden min-h-[90px] shadow-lg">
+                        <span class="text-xs text-emerald-400/70 font-semibold mb-1 group-hover:text-emerald-300 transition-colors">ตัวเลือก A</span>
+                        <span class="ans-text text-base sm:text-lg font-bold text-white">??</span>
+                    </button>
+                    <!-- ปุ่มคำตอบ B -->
+                    <button id="ans-btn-1" class="ans-btn glass-panel p-5 rounded-2xl border-2 border-slate-700/50 hover:border-emerald-400 flex flex-col items-center justify-center transition-all duration-200 transform hover:scale-[1.01] active:scale-95 group relative overflow-hidden min-h-[90px] shadow-lg">
+                        <span class="text-xs text-teal-400/70 font-semibold mb-1 group-hover:text-teal-300 transition-colors">ตัวเลือก B</span>
+                        <span class="ans-text text-base sm:text-lg font-bold text-white">??</span>
+                    </button>
+                    <!-- ปุ่มคำตอบ C -->
+                    <button id="ans-btn-2" class="ans-btn glass-panel p-5 rounded-2xl border-2 border-slate-700/50 hover:border-emerald-400 flex flex-col items-center justify-center transition-all duration-200 transform hover:scale-[1.01] active:scale-95 group relative overflow-hidden min-h-[90px] shadow-lg">
+                        <span class="text-xs text-green-400/70 font-semibold mb-1 group-hover:text-green-300 transition-colors">ตัวเลือก C</span>
+                        <span class="ans-text text-base sm:text-lg font-bold text-white">??</span>
+                    </button>
+                    <!-- ปุ่มคำตอบ D -->
+                    <button id="ans-btn-3" class="ans-btn glass-panel p-5 rounded-2xl border-2 border-slate-700/50 hover:border-emerald-400 flex flex-col items-center justify-center transition-all duration-200 transform hover:scale-[1.01] active:scale-95 group relative overflow-hidden min-h-[90px] shadow-lg">
+                        <span class="text-xs text-cyan-400/70 font-semibold mb-1 group-hover:text-cyan-300 transition-colors">ตัวเลือก D</span>
+                        <span class="ans-text text-base sm:text-lg font-bold text-white">??</span>
+                    </button>
+                </div>
+
+                <!-- ทิปส์การเล่น -->
+                <div class="glass-panel px-4 py-2 rounded-xl border border-emerald-500/10 text-xs text-emerald-300 flex items-center gap-2">
+                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <span>คำแนะนำ: ขยับนิ้วชี้ไปส่องที่ปุ่มตัวเลือก และค้างไว้ 1 วินาที เพื่อตอบคำถาม หรือสามารถกดจิ้มจอ/คลิกเมาส์ตอบปกติได้</span>
+                </div>
+            </section>
+
+            <!-- 4. หน้าสรุปคะแนนตื่นเต้นเร้าใจ (Result Screen) -->
+            <section id="screen-result" class="hidden w-full max-w-lg glass-panel p-8 rounded-3xl border border-emerald-500/30 text-center pointer-events-auto flex flex-col items-center shadow-2xl relative overflow-hidden transition-all duration-500">
+                <div class="absolute -top-10 -right-10 w-40 h-40 bg-teal-500/10 rounded-full blur-3xl"></div>
+                <div class="absolute -bottom-10 -left-10 w-40 h-40 bg-emerald-500/10 rounded-full blur-3xl"></div>
+
+                <div id="result-badge" class="w-24 h-24 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-600 flex items-center justify-center text-4xl mb-4 font-black shadow-lg shadow-teal-500/30 text-white border-2 border-white/20 animate-bounce">
+                    A
+                </div>
+
+                <h2 id="result-title" class="text-3xl font-extrabold text-white mb-2">สุดยอดนักวิทยาศาสตร์ไบโอเทค! 🔬🧬</h2>
+                <p id="result-subtitle" class="text-sm text-emerald-200 mb-6 max-w-xs">ทัศนะและความรู้ด้านชีววิทยาของคุณอยู่ในระดับแนวหน้าของวงการสากล!</p>
+
+                <!-- สรุปตัวเลขสถิติ -->
+                <div class="grid grid-cols-2 gap-4 w-full mb-8">
+                    <div class="bg-slate-950/50 p-4 rounded-2xl border border-white/5 flex flex-col items-center">
+                        <span class="text-[10px] text-emerald-300 uppercase tracking-widest font-bold">ตอบถูกทั้งหมด</span>
+                        <span id="result-correct" class="text-3xl font-black text-emerald-400 mt-1">5 / 5 ข้อ</span>
+                    </div>
+                    <div class="bg-slate-950/50 p-4 rounded-2xl border border-white/5 flex flex-col items-center">
+                        <span class="text-[10px] text-emerald-300 uppercase tracking-widest font-bold">คะแนนรวม</span>
+                        <span id="result-score" class="text-3xl font-black text-teal-400 mt-1">500 คะแนน</span>
+                    </div>
+                </div>
+
+                <!-- ปุ่มเล่นอีกครั้ง -->
+                <button id="btn-restart" class="w-full py-4 px-8 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 font-bold text-lg text-white shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/30 transform hover:scale-105 transition-all duration-300 focus:outline-none">
+                    ท้าทายการทดสอบใหม่อีกครั้ง!
+                </button>
+            </section>
+
+        </main>
+
+        <!-- FOOTER -->
+        <footer id="game-footer" class="w-full flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-emerald-400/80 font-medium transition-all duration-500 transform translate-y-20 opacity-0 pointer-events-auto">
+            <div>
+                พัฒนาด้วย <span class="text-emerald-400 animate-pulse">💚</span> ผสมผสานระบบตรวจจับชีวภาคท่าทาง
+            </div>
+            <div class="flex gap-4">
+                <button id="btn-toggle-pointer" class="hover:text-emerald-300 underline transition-colors cursor-pointer">
+                    สลับแสดงโครงสร้างนิ้ววิเคราะห์ (เปิด)
+                </button>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- Script ควบคุมเกมทั้งหมด -->
+    <script>
+        // ==========================================
+        // 1. คลังฐานข้อมูลโจทย์คำถามชีววิทยา 50 ข้อ
+        // ==========================================
+        const QUESTIONS_DATABASE = [
+            { q: "หน่วยโครงสร้างพื้นฐานที่เล็กที่สุดของสิ่งมีชีวิตคืออะไร?", a: ["อะตอม", "เซลล์", "เนื้อเยื่อ", "โมเลกุล"], correct: "เซลล์" },
+            { q: "ออร์แกเนลล์ใดเปรียบเสมือนโรงผลิตพลังงานหลัก (ATP) ของเซลล์?", a: ["คลอโรพลาสต์", "ไมโทคอนเดรีย", "ไรโบโซม", "นิวเคลียส"], correct: "ไมโทคอนเดรีย" },
+            { q: "พืชใช้สารสีชนิดใดในการดูดกลืนพลังงานแสงเพื่อสังเคราะห์ด้วยแสง?", a: ["คลอโรฟิลล์", "แคโรทีนอยด์", "ไฟโคบิลิน", "แอนโทไซยานิน"], correct: "คลอโรฟิลล์" },
+            { q: "แก๊สชีวภาพใดที่เป็นผลผลิตสำคัญจากกระบวนการสังเคราะห์ด้วยแสงของพืช?", a: ["แก๊สไนโตรเจน", "แก๊สคาร์บอนไดออกไซด์", "แก๊สไฮโดรเจน", "แก๊สออกซิเจน"], correct: "แก๊สออกซิเจน" },
+            { q: "สารพันธุกรรม DNA ย่อมาจากชื่อเต็มวิทยาศาสตร์ว่าอย่างไร?", a: ["Deoxyribonucleic Acid", "Ribonucleic Acid", "Dioxy Nucleic Acid", "Dextrose Nucleic Acid"], correct: "Deoxyribonucleic Acid" },
+            { q: "หมู่เลือดใดจัดเป็น 'ผู้ให้อเนกประสงค์' (Universal Donor)?", a: ["หมู่เลือด A", "หมู่เลือด B", "หมู่เลือด AB", "หมู่เลือด O"], correct: "หมู่เลือด O" },
+            { q: "หัวใจปกติของมนุษย์มีโครงสร้างทั้งหมดกี่ห้อง?", a: ["2 ห้อง", "3 ห้อง", "4 ห้อง", "5 ห้อง"], correct: "4 ห้อง" },
+            { q: "เซลล์เม็ดเลือดชนิดใดทำหน้าที่ต่อสู้ ป้องกัน และทำลายเชื้อโรคในร่างกาย?", a: ["เซลล์เม็ดเลือดแดง", "เซลล์เม็ดเลือดขาว", "เกล็ดเลือด", "พลาสมา"], correct: "เซลล์เม็ดเลือดขาว" },
+            { q: "กระเพาะอาหารของมนุษย์มีสภาพความเคมี (pH) ค่อนไปทางใดเป็นหลัก?", a: ["เป็นกรดแก่", "เป็นเบสแก่", "เป็นกลางเสถียร", "เป็นเบสอ่อน"], correct: "เป็นกรดแก่" },
+            { q: "อวัยวะใดในระบบย่อยอาหารทำหน้าที่ย่อยและดูดซึมสารอาหารส่วนใหญ่?", a: ["กระเพาะอาหาร", "ลำไส้เล็ก", "ลำไส้ใหญ่", "ตับอ่อน"], correct: "ลำไส้เล็ก" },
+            { q: "วัคซีนที่ฉีดเข้าร่างกายทำมาจากส่วนประกอบใดเป็นหลัก?", a: ["สารเคมีฆ่าเชื้อสังเคราะห์", "เชื้อโรคที่อ่อนกำลังหรือตายแล้ว", "ยาปฏิชีวนะสกัดเข้มข้น", "เม็ดเลือดขาวของผู้อื่น"], correct: "เชื้อโรคที่อ่อนกำลังหรือตายแล้ว" },
+            { q: "นักวิทยาศาสตร์ท่านใดได้รับการยกย่องว่าเป็น 'บิดาแห่งวิชาพันธุศาสตร์'?", a: ["ชาลส์ ดาร์วิน", "เกรเกอร์ เมนเดล", "หลุยส์ ปาสเตอร์", "อเล็กซานเดอร์ เฟลมมิ่ง"], correct: "เกรเกอร์ เมนเดล" },
+            { q: "การแบ่งเซลล์แบบใดที่ทำให้เกิดเซลล์สืบพันธุ์เพื่อการส่งต่อทายาท?", a: ["ไมโทซิส (Mitosis)", "ไมโอซิส (Meiosis)", "การแตกหน่อ (Budding)", "ไบนารีฟิชชัน"], correct: "ไมโอซิส (Meiosis)" },
+            { q: "สัตว์ประเภทใดจัดว่าเป็นสัตว์เลือดอุ่น (Warm-blooded)?", a: ["ปลาและครึ่งบกครึ่งน้ำ", "แมลงและแมงรอบตัว", "สัตว์เลื้อยคลานโบราณ", "สัตว์ปีกและสัตว์เลี้ยงลูกด้วยนม"], correct: "สัตว์ปีกและสัตว์เลี้ยงลูกด้วยนม" },
+            { q: "สัตว์ครึ่งบกครึ่งน้ำระยะตัวอ่อน (ลูกอ๊อด) หายใจโดยใช้อวัยวะใด?", a: ["ปอดอัจฉริยะ", "ผิวหนังบาง", "เหงือก (Gills)", "ช่องคอหอย"], correct: "เหงือก (Gills)" },
+            { q: "ฮอร์โมนอินซูลิน (Insulin) ถูกผลิตและสร้างขึ้นมาจากอวัยวะใด?", a: ["ตับใหญ่", "ตับอ่อน (Pancreas)", "ต่อมหมวกไต", "ไตซ้ายขวา"], correct: "ตับอ่อน (Pancreas)" },
+            { q: "สิ่งมีชีวิตประเภทใดต่อไปนี้ จัดอยู่ในอาณาจักรฟังไจ (Fungi Kingdom)?", a: ["สาหร่ายสีเขียวสไปรูลิน่า", "แบคทีเรียแลคโตบาซิลลัส", "เห็ดและรา (Mushrooms/Molds)", "พารามีเซียมกวาดน้ำ"], correct: "เห็ดและรา (Mushrooms/Molds)" },
+            { q: "ตามปกติการปฏิสนธิของเซลล์มนุษย์เกิดขึ้นที่พิกัดบริเวณใด?", a: ["ผนังมดลูก", "ช่องคลอด", "กระเปาะรังไข่", "ท่อนำไข่ (Fallopian tube)"], correct: "ท่อนำไข่ (Fallopian tube)" },
+            { q: "อวัยวะใดทำหน้าที่กรองของเสียจากเลือดและรักษาความสมดุลน้ำหลัก?", a: ["ตับเคมี", "ปอดฟอกอากาศ", "ไต (Kidneys)", "ม้ามเก็บสำรอง"], correct: "ไต (Kidneys)" },
+            { q: "สัตว์จำพวกใดจัดเป็นสิ่งมีชีวิตกลุ่ม 'ไม่มีกระดูกสันหลัง'?", a: ["ดาวทะเล (Starfish)", "ม้าน้ำ (Seahorse)", "กบทุ่ง", "งูเขียว"], correct: "ดาวทะเล (Starfish)" },
+            { q: "เส้นเลือดใดทำหน้าที่นำเลือดออกซิเจนสูงจากปอดกลับคืนเข้าสู่หัวใจ?", a: ["พัลโมนารีอาร์เทอรี", "พัลโมนารีเวน (Pulmonary vein)", "เส้นเลือดเอออร์ตา", "เวนาคาวา"], correct: "พัลโมนารีเวน (Pulmonary vein)" },
+            { q: "โครงสร้างหลักข้อใดพบได้เฉพาะในเซลล์พืช แต่ไม่พบในเซลล์สัตว์?", a: ["นิวเคลียสพันธุกรรม", "ผนังเซลล์และคลอโรพลาสต์", "ไมโทคอนเดรียสร้างพลังงาน", "ไรโบโซมสังเคราะห์โปรตีน"], correct: "ผนังเซลล์และคลอโรพลาสต์" },
+            { q: "สารชีวโมเลกุลประเภทใดที่ร่างกายเลือกดึงไปเปลี่ยนเป็นพลังงานอันดับแรก?", a: ["โปรตีนสร้างกล้ามเนื้อ", "ไขมันสำรองอบอุ่น", "คาร์โบไฮเดรต (Carbohydrates)", "วิตามินและเกลือแร่"], correct: "คาร์โบไฮเดรต (Carbohydrates)" },
+            { q: "เอนไซม์ชนิดใดในน้ำลายมนุษย์ทำหน้าที่ย่อยแป้งให้กลายเป็นน้ำตาล?", a: ["เอนไซม์อะไมเลส (Amylase)", "เอนไซม์เปปซิน", "เอนไซม์ไลเปส", "เอนไซม์เรนนิน"], correct: "เอนไซม์อะไมเลส (Amylase)" },
+            { q: "โครโมโซมในเซลล์ร่างกายปกติของมนุษย์มีทั้งหมดกี่แท่ง?", a: ["23 แท่ง", "44 แท่ง", "46 แท่ง (23 คู่)", "48 แท่ง"], correct: "46 แท่ง (23 คู่)" },
+            { q: "โครโมโซมเพศของเพศชายเขียนแทนด้วยอักษรคู่ใด?", a: ["XX", "XY", "YY", "XO"], correct: "XY" },
+            { q: "ความบกพร่องทางพันธุกรรม 'ตาบอดสี' ถ่ายทอดผ่านทางโครโมโซมชนิดใด?", a: ["โครโมโซมร่างกายปกติ", "โครโมโซมเพศ X", "โครโมโซมเพศ Y", "สารชีวภาพไมโทคอนเดรีย"], correct: "โครโมโซมเพศ X" },
+            { q: "ปรากฏการณ์น้ำเปลี่ยนสีสีแดง (Red tide) เกิดจากการบลูมผิดปกติของสิ่งใด?", a: ["สาหร่ายสีเขียวแกมน้ำเงิน", "แพลงก์ตอนพืช (ไดโนแฟลเจลเลต)", "พยาธิในน้ำเค็ม", "กลุ่มแบคทีเรียย่อยสลาย"], correct: "แพลงก์ตอนพืช (ไดโนแฟลเจลเลต)" },
+            { q: "ความสัมพันธ์แบบใดที่สิ่งมีชีวิตได้ประโยชน์ร่วมกันทั้งคู่และแยกจากกันไม่ได้?", a: ["ภาวะอิงอาศัย (Commensalism)", "ภาวะพึ่งพากัน (Mutualism)", "ภาวะการล่าเหยื่อ", "ภาวะการเป็นปรสิต"], correct: "ภาวะพึ่งพากัน (Mutualism)" },
+            { q: "ไลเคน (Lichens) เกิดจากการพึ่งพาและพึ่งอาศัยกันของสิ่งมีชีวิตคู่ใด?", a: ["รากับมอสสด", "รากับสาหร่าย (Fungi and Algae)", "แบคทีเรียกับราสีส้ม", "สาหร่ายสีเขียวกับเฟินเขียว"], correct: "รากับสาหร่าย (Fungi and Algae)" },
+            { q: "ข้อใดจัดเป็นกลุ่มผู้ย่อยสลายสารอินทรีย์ (Decomposers) ในห่วงโซ่อาหาร?", a: ["เห็ด รา และแบคทีเรีย", "หนอนและไส้เดือนดินทั่วไป", "กลุ่มพืชใบเขียวสังเคราะห์แสง", "นกแร้งและหมาไฮยีน่าล่าเนื้อ"], correct: "เห็ด รา และแบคทีเรีย" },
+            { q: "วิตามินประเภทใดที่ร่างกายจำเป็นต้องใช้ไขมันในการละลายและดูดซึม?", a: ["วิตามินบีและซี", "วิตามิน เอ, ดี, อี, เค (A, D, E, K)", "วิตามินซีเพียวๆ", "วิตามินบี 12 เอนไซม์"], correct: "วิตามิน เอ, ดี, อี, เค (A, D, E, K)" },
+            { q: "การขาดสารประเภทวิตามินซี (Vitamin C) เป็นเวลานานจะนำไปสู่โรคใด?", a: ["โรคเหน็บชากล้ามเนื้ออ่อนแรง", "โรคปากนกกระจอก", "โรคเลือดออกตามไรฟัน (Scurvy)", "โรคกระดูกอ่อนผิดรูป"], correct: "โรคเลือดออกตามไรฟัน (Scurvy)" },
+            { q: "ระบบประสาทส่วนกลาง (Central Nervous System) ของมนุษย์ประกอบด้วยอะไรบ้าง?", a: ["สมองและไขสันหลัง", "สมองและเส้นประสาทรอบนอก", "ไขสันหลังและเส้นประสาทอิสระ", "สมอง ไขสันหลัง และต่อมใต้สมอง"], correct: "สมองและไขสันหลัง" },
+            { q: "สมองส่วนใดทำหน้าที่หลักในการควบคุมการทรงตัวและการประสานงานกล้ามเนื้อ?", a: ["สมองส่วนซีรีบรัม (Cerebrum)", "สมองส่วนซีรีเบลลัม (Cerebellum)", "สมองส่วนไฮโปทาลามัส", "สมองส่วนพอนส์ควบคุมหายใจ"], correct: "สมองส่วนซีรีเบลลัม (Cerebellum)" },
+            { q: "ฮอร์โมนชีวภาพใดที่คอยทำหน้าที่ควบคุมและช่วยลดระดับน้ำตาลในกระแสเลือด?", a: ["ฮอร์โมนกลูคากอน", "ฮอร์โมนอะดรีนาลีนระเบิดพลัง", "ฮอร์โมนอินซูลิน (Insulin)", "ฮอร์โมนไทรอกซินเผาผลาญ"], correct: "ฮอร์โมนอินซูลิน (Insulin)" },
+            { q: "พฤติกรรมของพืชที่เจริญเติบโตตอบสนองหันเข้าหาทิศทางแสง เรียกว่าอะไร?", a: ["Phototropism", "Geotropism", "Hydrotropism", "Thigmotropism"], correct: "Phototropism" },
+            { q: "พยาธิใบไม้ในตับ (Liver fluke) จัดเป็นหนอนพยาธิประเภทโครงสร้างใด?", a: ["หนอนพยาธิตัวกลมเรียวยาว", "หนอนพยาธิตัวแบน (Flatworm)", "กลุ่มหนอนปล้อง", "สัตว์ทะเลลำตัวมีข้อพับ"], correct: "หนอนพยาธิตัวแบน (Flatworm)" },
+            { q: "ท่อลำเลียงชนิดใดในพืชที่ทำหน้าที่ลำเลียงน้ำและแร่ธาตุชีวภาพจากดิน?", a: ["โฟลเอ็ม (Phloem)", "ไซเล็ม (Xylem)", "โครงสร้างปากใบ", "เนื้อเยื่อคอร์เทกซ์ชั้นใน"], correct: "ไซเล็ม (Xylem)" },
+            { q: "ท่อลำเลียงชนิดใดในพืชที่ทำหน้าที่ลำเลียงอาหารหลักที่พืชปรุงได้?", a: ["โฟลเอ็ม (Phloem)", "ไซเล็ม (Xylem)", "ท่อลำเลียงเรซินป้องกันแมลง", "เนื้อเยื่อชั้นนอกรอบต้น"], correct: "โฟลเอ็ม (Phloem)" },
+            { q: "กระบวนการคายน้ำ (Transpiration) ของพืชปกติจะเกิดขึ้นที่บริเวณโครงสร้างใด?", a: ["ขนรากขยาย", "เปลือกลำต้นแก่", "ปากใบ (Stomata)", "กลีบดอกไม้ดึงดูดแมลง"], correct: "ปากใบ (Stomata)" },
+            { q: "ปรากฏการณ์ปฏิสนธิซ้อน (Double Fertilization) เป็นเอกลักษณ์ของพืชกลุ่มใด?", a: ["พืชไม่มีท่อลำเลียง", "พืชเมล็ดเปลือย (สน/จิมโนสเปิร์ม)", "พืชดอก (Angiosperms)", "กลุ่มเฟินและพืชไร้เมล็ด"], correct: "พืชดอก (Angiosperms)" },
+            { q: "หลังการปฏิสนธิ ส่วนของ 'รังไข่' (Ovary) จะเปลี่ยนสภาพเจริญไปเป็นส่วนใด?", a: ["เมล็ดพืชพันธุ์ใหม่", "ผลพืชชุ่มน้ำ (Fruit)", "ยอดเกสรเพศเมียฝ่อ", "กลีบเลี้ยงหุ้มผลถัดมา"], correct: "ผลพืชชุ่มน้ำ (Fruit)" },
+            { q: "หลังการปฏิสนธิ ส่วนของ 'ออวุล' (Ovule) จะเจริญเปลี่ยนแปลงไปเป็นสิ่งใด?", a: ["เมล็ด (Seed)", "ผลพืชรอบนอก", "ละอองเรณูใหม่", "กลีบรองรับดอกไม้"], correct: "เมล็ด (Seed)" },
+            { q: "กลุ่มเซลล์ต่าง ๆ ที่รวมกลุ่มร่วมมือกันทำหน้าที่เฉพาะเจาะจงเรียกว่าอะไร?", a: ["ออร์แกเนลล์ชีวภาพ", "เนื้อเยื่อ (Tissue)", "ระบบอวัยวะรวม", "สิ่งมีชีวิตเดี่ยวรวมตัว"], correct: "เนื้อเยื่อ (Tissue)" },
+            { q: "กระบวนการรักษาสภาพสมดุลการทำงานภายในร่างกายสิ่งมีชีวิตเรียกว่าอะไร?", a: ["Metabolism พลังงานร่วม", "Homeostasis (การรักษาดุลยภาพ)", "Evolution ปรับพันธุ์วิวัฒน์", "Photosynthesis ปรับปรุงแป้ง"], correct: "Homeostasis (การรักษาดุลยภาพ)" },
+            { q: "ในระเบียบนิเวศวิทยา สิ่งมีชีวิตกลุ่มใดคือจุดเริ่มในบทบาท 'ผู้ผลิต'?", a: ["พืชสีเขียวและสาหร่ายสังเคราะห์แสง", "สัตว์กินพืชตัวย่อม", "เห็ดรารับภาระย่อยสลาย", "เสือและสิงโตผู้ล่าสูงสุด"], correct: "พืชสีเขียวและสาหร่ายสังเคราะห์แสง" },
+            { q: "สิ่งมีชีวิตจำพวก 'นกเพนกวิน' (Penguins) จัดเป็นกลุ่มชนิดใด?", a: ["สัตว์ครึ่งบกครึ่งน้ำหนาวสั่น", "สัตว์ปีก (Birds Group)", "สัตว์เลี้ยงลูกด้วยนมในน้ำเย็น", "ปลาประเภทกระดูกอ่อน"], correct: "สัตว์ปีก (Birds Group)" },
+            { q: "สิ่งมีชีวิตจำพวก 'วาฬและโลมา' จัดอยู่ในกลุ่มประเภทใดทางสัตววิทยา?", a: ["ปลาน้ำลึกออกลูกเป็นไข่", "สัตว์เลื้อยคลานปรับพฤติกรรม", "สัตว์เลี้ยงลูกด้วยนม (Mammals)", "สัตว์ครึ่งบกครึ่งน้ำผิวมันลื่น"], correct: "สัตว์เลี้ยงลูกด้วยนม (Mammals)" },
+            { q: "ปฏิกิริยาเคมีและการสร้างสลายสารอาหารเพื่อให้เกิดพลังงานหล่อเลี้ยงเซลล์เรียกว่าอะไร?", a: ["Photosynthesis กระตุ้นแสง", "Metabolism (เมแทบอลิซึม)", "Cellular Respiration ดับชีพ", "Digestion ย่อยละเอียด"], correct: "Metabolism (เมแทบอลิซึม)" }
+        ];
+
+        // ==========================================
+        // 2. ระบบจำลองเสียงเอฟเฟกต์ (Audio Synthesizer)
+        // ==========================================
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+            }
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            }
+            playCorrect() {
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                
+                const osc1 = this.ctx.createOscillator();
+                const gain1 = this.ctx.createGain();
+                osc1.connect(gain1);
+                gain1.connect(this.ctx.destination);
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(523.25, now); // C5
+                osc1.frequency.exponentialRampToValueAtTime(1046.50, now + 0.15); // C6
+                gain1.gain.setValueAtTime(0.12, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                osc1.start(now);
+                osc1.stop(now + 0.15);
+
+                setTimeout(() => {
+                    const osc2 = this.ctx.createOscillator();
+                    const gain2 = this.ctx.createGain();
+                    osc2.connect(gain2);
+                    gain2.connect(this.ctx.destination);
+                    osc2.type = 'sine';
+                    osc2.frequency.setValueAtTime(1318.51, this.ctx.currentTime); // E6
+                    gain2.gain.setValueAtTime(0.12, this.ctx.currentTime);
+                    gain2.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.25);
+                    osc2.start(this.ctx.currentTime);
+                    osc2.stop(this.ctx.currentTime + 0.25);
+                }, 100);
+            }
+            playWrong() {
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.linearRampToValueAtTime(90, now + 0.35);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                osc.start(now);
+                osc.stop(now + 0.35);
+            }
+            playTick() {
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(987.77, now); // B5 (High clock tick)
+                gain.gain.setValueAtTime(0.04, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+            playVictory() {
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.50];
+                
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+                    gain.gain.setValueAtTime(0.08, now + idx * 0.08);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.4);
+                    osc.start(now + idx * 0.08);
+                    osc.stop(now + idx * 0.08 + 0.4);
+                });
+            }
+        }
+        const sfx = new SoundEngine();
+
+        // ==========================================
+        // 3. ระบบอนุภาค Confetti แสนตื่นเต้น
+        // ==========================================
+        class ConfettiSystem {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.particles = [];
+                this.active = false;
+            }
+            start() {
+                this.active = true;
+                this.particles = [];
+                for (let i = 0; i < 180; i++) {
+                    this.particles.push({
+                        x: Math.random() * this.canvas.width,
+                        y: Math.random() * this.canvas.height - this.canvas.height,
+                        r: Math.random() * 6 + 4,
+                        d: Math.random() * this.canvas.height,
+                        color: `hsl(${Math.random() * 120 + 80}, 90%, 55%)`, // โทนเขียว-ฟ้า ให้เข้าธีมไบโอ
+                        speed: Math.random() * 5 + 3,
+                        angle: Math.random() * 2 * Math.PI,
+                        tilt: Math.random() * 10 - 5,
+                        tiltIncremental: Math.random() * 0.05 + 0.01
+                    });
+                }
+            }
+            stop() {
+                this.active = false;
+                this.particles = [];
+            }
+            update() {
+                if (!this.active) return;
+                this.particles.forEach((p, index) => {
+                    p.angle += p.tiltIncremental;
+                    p.y += p.speed;
+                    p.x += Math.sin(p.angle) * 1.5;
+                    p.tilt = Math.sin(p.angle - index / 3) * 15;
+
+                    if (p.y > this.canvas.height) {
+                        p.y = -10;
+                        p.x = Math.random() * this.canvas.width;
+                    }
+                });
+            }
+            draw() {
+                if (!this.active) return;
+                this.particles.forEach((p) => {
+                    this.ctx.beginPath();
+                    this.ctx.lineWidth = p.r;
+                    this.ctx.strokeStyle = p.color;
+                    this.ctx.moveTo(p.x + p.tilt + p.r / 2, p.y);
+                    this.ctx.lineTo(p.x + p.tilt, p.y + p.tilt + p.r / 2);
+                    this.ctx.stroke();
+                });
+            }
+        }
+
+        // ==========================================
+        // 4. การจัดการตัวเกมหลักและสเตต (Game State Engine)
+        // ==========================================
+        const DOM = {
+            video: document.getElementById('webcam'),
+            canvas: document.getElementById('game-canvas'),
+            score: document.getElementById('score-display'),
+            progressDisplay: document.getElementById('progress-display'),
+            questionText: document.getElementById('question-text'),
+            timerProgress: document.getElementById('timer-progress'),
+            statusText: document.getElementById('loading-status'),
+            btnStart: document.getElementById('btn-start-game'),
+            screenHome: document.getElementById('screen-home'),
+            screenCountdown: document.getElementById('screen-countdown'),
+            screenPlay: document.getElementById('screen-play'),
+            screenResult: document.getElementById('screen-result'),
+            countdownNumber: document.getElementById('countdown-number'),
+            btnRestart: document.getElementById('btn-restart'),
+            togglePointer: document.getElementById('btn-toggle-pointer'),
+            header: document.getElementById('game-header'),
+            footer: document.getElementById('game-footer'),
+            ansBtns: [
+                document.getElementById('ans-btn-0'),
+                document.getElementById('ans-btn-1'),
+                document.getElementById('ans-btn-2'),
+                document.getElementById('ans-btn-3')
+            ],
+            resultBadge: document.getElementById('result-badge')
+        };
+
+        const ctx = DOM.canvas.getContext('2d');
+        let confetti = null;
+
+        let hands = null;
+        let camera = null;
+        let isModelLoaded = false;
+        let isCameraAccessGranted = false;
+
+        const STATE = {
+            status: 'home',
+            roundQuestions: [],
+            currentQuestionIndex: 0,
+            score: 0,
+            timer: 10,
+            maxTimer: 10,
+            lastTickTime: 0,
+            timerIntervalId: null,
+            correctCount: 0,
+            selectedAnswerThisRound: false,
+            pointerEnabled: true,
+            fingerPointer: { x: 0, y: 0, active: false, smoothedX: 0, smoothedY: 0 },
+            hoverState: {
+                buttonIndex: -1,
+                startTime: null,
+                dwellDuration: 1000,
+                progress: 0
+            },
+            trail: []
+        };
+
+        function resizeCanvas() {
+            DOM.canvas.width = window.innerWidth;
+            DOM.canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        confetti = new ConfettiSystem(DOM.canvas);
+
+        DOM.togglePointer.addEventListener('click', () => {
+            STATE.pointerEnabled = !STATE.pointerEnabled;
+            DOM.togglePointer.innerText = `สลับแสดงโครงสร้างนิ้ววิเคราะห์ (${STATE.pointerEnabled ? 'เปิด' : 'ปิด'})`;
+        });
+
+        // ==========================================
+        // 5. การตั้งค่าระบบ MediaPipe Hands
+        // ==========================================
+        function initMediaPipe() {
+            hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.65,
+                minTrackingConfidence: 0.65
+            });
+
+            hands.onResults(onHandResults);
+
+            navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: 'user' } })
+                .then((stream) => {
+                    DOM.video.srcObject = stream;
+                    isCameraAccessGranted = true;
+
+                    camera = new Camera(DOM.video, {
+                        onFrame: async () => {
+                            if (STATE.status !== 'result') {
+                                await hands.send({ image: DOM.video });
+                            } else {
+                                drawMirroredCamera();
+                            }
+                        },
+                        width: 1280,
+                        height: 720
+                    });
+
+                    camera.start()
+                        .then(() => {
+                            isModelLoaded = true;
+                            DOM.statusText.innerHTML = `<span class="text-emerald-400 font-bold">✓ ระบบประมวลผลกระดูกสแกนมือทางชีววิทยาพร้อมทำงานแล้ว!</span>`;
+                            DOM.btnStart.disabled = false;
+                            DOM.btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
+                        })
+                        .catch(err => {
+                            console.error("Camera start failed: ", err);
+                            handleInitializationError();
+                        });
+                })
+                .catch(err => {
+                    console.error("Webcam access denied or unavailable: ", err);
+                    handleInitializationError();
+                });
+        }
+
+        function handleInitializationError() {
+            DOM.statusText.innerHTML = `<span class="text-amber-400 font-bold">⚠️ แจ้งเตือน: ไม่สามารถเปิดกล้องตรวจจับมือได้ แต่ท่านยังสามารถเล่นต่อได้โดยใช้ เมาส์ / แตะหน้าจอ ปกติได้ทันทีครับ</span>`;
+            DOM.btnStart.disabled = false;
+            DOM.btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
+            isModelLoaded = true;
+        }
+
+        // ==========================================
+        // 6. การประมวลผลการเคลื่อนไหวของกระดูกนิ้วมือ (On Hand Results)
+        // ==========================================
+        function onHandResults(results) {
+            drawMirroredCamera();
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                const indexTip = landmarks[8]; // ปลายนิ้วชี้
+                
+                const targetX = (1 - indexTip.x) * DOM.canvas.width;
+                const targetY = indexTip.y * DOM.canvas.height;
+
+                STATE.fingerPointer.smoothedX += (targetX - STATE.fingerPointer.smoothedX) * 0.35;
+                STATE.fingerPointer.smoothedY += (targetY - STATE.fingerPointer.smoothedY) * 0.35;
+                STATE.fingerPointer.x = STATE.fingerPointer.smoothedX;
+                STATE.fingerPointer.y = STATE.fingerPointer.smoothedY;
+                STATE.fingerPointer.active = true;
+
+                STATE.trail.push({ x: STATE.fingerPointer.x, y: STATE.fingerPointer.y });
+                if (STATE.trail.length > 12) {
+                    STATE.trail.shift();
+                }
+
+                if (STATE.pointerEnabled) {
+                    drawHandSkeletons(landmarks);
+                }
+
+                if (STATE.status === 'playing' && !STATE.selectedAnswerThisRound) {
+                    checkAnswerButtonsCollision(STATE.fingerPointer.x, STATE.fingerPointer.y);
+                }
+            } else {
+                STATE.fingerPointer.active = false;
+                STATE.hoverState.buttonIndex = -1;
+                STATE.hoverState.progress = 0;
+            }
+
+            updateAndDrawVisualEffects();
+        }
+
+        function drawMirroredCamera() {
+            ctx.save();
+            ctx.scale(-1, 1);
+            ctx.drawImage(DOM.video, -DOM.canvas.width, 0, DOM.canvas.width, DOM.canvas.height);
+            ctx.restore();
+        }
+
+        function drawHandSkeletons(landmarks) {
+            ctx.save();
+            
+            // เส้นเชื่อมสีเขียวนีออนสไตล์แล็บ
+            ctx.strokeStyle = 'rgba(52, 211, 153, 0.65)';
+            ctx.lineWidth = 3;
+
+            const connections = [
+                [0,1], [1,2], [2,3], [3,4],
+                [0,5], [5,6], [6,7], [7,8],
+                [9,10], [10,11], [11,12],
+                [13,14], [14,15], [15,16],
+                [0,17], [17,18], [18,19], [19,20],
+                [5,9], [9,13], [13,17]
+            ];
+
+            connections.forEach(([p1, p2]) => {
+                const pt1 = landmarks[p1];
+                const pt2 = landmarks[p2];
+                ctx.beginPath();
+                ctx.moveTo((1 - pt1.x) * DOM.canvas.width, pt1.y * DOM.canvas.height);
+                ctx.lineTo((1 - pt2.x) * DOM.canvas.width, pt2.y * DOM.canvas.height);
+                ctx.stroke();
+            });
+
+            // วาดจุดข้อนิ้ว
+            landmarks.forEach((pt, index) => {
+                ctx.beginPath();
+                const x = (1 - pt.x) * DOM.canvas.width;
+                const y = pt.y * DOM.canvas.height;
+                ctx.arc(x, y, index === 8 ? 8 : 4, 0, 2 * Math.PI);
+                ctx.fillStyle = index === 8 ? '#34d399' : '#059669';
+                ctx.shadowBlur = index === 8 ? 15 : 5;
+                ctx.shadowColor = '#34d399';
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            });
+
+            ctx.restore();
+        }
+
+        function updateAndDrawVisualEffects() {
+            if (STATE.trail.length > 1) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(STATE.trail[0].x, STATE.trail[0].y);
+                for (let i = 1; i < STATE.trail.length; i++) {
+                    ctx.lineTo(STATE.trail[i].x, STATE.trail[i].y);
+                }
+                ctx.strokeStyle = 'rgba(52, 211, 153, 0.5)';
+                ctx.lineWidth = 4;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#34d399';
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            if (STATE.fingerPointer.active && STATE.hoverState.buttonIndex !== -1) {
+                const { x, y } = STATE.fingerPointer;
+                const elapsed = Date.now() - STATE.hoverState.startTime;
+                STATE.hoverState.progress = Math.min(elapsed / STATE.hoverState.dwellDuration, 1.0);
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(x, y, 24, 0, 2 * Math.PI);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+                ctx.lineWidth = 5;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(x, y, 24, -Math.PI / 2, (-Math.PI / 2) + (STATE.hoverState.progress * 2 * Math.PI));
+                ctx.strokeStyle = '#34d399';
+                ctx.lineWidth = 5;
+                ctx.shadowBlur = 12;
+                ctx.shadowColor = '#34d399';
+                ctx.stroke();
+                ctx.restore();
+
+                if (STATE.hoverState.progress >= 1.0) {
+                    const btnIndexSelected = STATE.hoverState.buttonIndex;
+                    STATE.hoverState.buttonIndex = -1;
+                    STATE.hoverState.progress = 0;
+                    selectAnswer(btnIndexSelected);
+                }
+            }
+
+            confetti.update();
+            confetti.draw();
+        }
+
+        function checkAnswerButtonsCollision(pointerX, pointerY) {
+            let foundCollision = false;
+
+            for (let i = 0; i < DOM.ansBtns.length; i++) {
+                const btn = DOM.ansBtns[i];
+                const rect = btn.getBoundingClientRect();
+
+                const offset = 10; 
+                if (
+                    pointerX >= rect.left - offset &&
+                    pointerX <= rect.right + offset &&
+                    pointerY >= rect.top - offset &&
+                    pointerY <= rect.bottom + offset
+                ) {
+                    foundCollision = true;
+                    
+                    if (STATE.hoverState.buttonIndex === i) {
+                        btn.classList.add('border-emerald-400', 'shadow-[0_0_20px_rgba(52,211,153,0.4)]');
+                    } else {
+                        clearButtonsActiveVisual();
+                        STATE.hoverState.buttonIndex = i;
+                        STATE.hoverState.startTime = Date.now();
+                        STATE.hoverState.progress = 0;
+                    }
+                    break;
+                }
+            }
+
+            if (!foundCollision) {
+                clearButtonsActiveVisual();
+                STATE.hoverState.buttonIndex = -1;
+                STATE.hoverState.progress = 0;
+            }
+        }
+
+        function clearButtonsActiveVisual() {
+            DOM.ansBtns.forEach(btn => {
+                btn.classList.remove('border-emerald-400', 'shadow-[0_0_20px_rgba(52,211,153,0.4)]');
+            });
+        }
+
+        // ==========================================
+        // 7. สเตตและการจัดแจงสเตจของเกม (Game Play Flow)
+        // ==========================================
+        DOM.btnStart.addEventListener('click', () => {
+            sfx.init();
+            changeState('countdown');
+        });
+
+        DOM.btnRestart.addEventListener('click', () => {
+            changeState('countdown');
+        });
+
+        function changeState(newState) {
+            STATE.status = newState;
+
+            DOM.screenHome.classList.add('hidden');
+            DOM.screenCountdown.classList.add('hidden');
+            DOM.screenPlay.classList.add('hidden');
+            DOM.screenResult.classList.add('hidden');
+
+            STATE.hoverState.buttonIndex = -1;
+            STATE.hoverState.progress = 0;
+
+            if (newState === 'home') {
+                DOM.screenHome.classList.remove('hidden');
+                DOM.header.classList.add('-translate-y-20', 'opacity-0');
+                DOM.footer.classList.add('translate-y-20', 'opacity-0');
+                confetti.stop();
+            } 
+            else if (newState === 'countdown') {
+                DOM.screenCountdown.classList.remove('hidden');
+                DOM.header.classList.add('-translate-y-20', 'opacity-0');
+                DOM.footer.classList.add('translate-y-20', 'opacity-0');
+                confetti.stop();
+                startCountdownSequence();
+            } 
+            else if (newState === 'playing') {
+                DOM.screenPlay.classList.remove('hidden');
+                DOM.header.classList.remove('-translate-y-20', 'opacity-0');
+                DOM.footer.classList.remove('translate-y-20', 'opacity-0');
+                setupNewGameRound();
+            } 
+            else if (newState === 'result') {
+                DOM.screenResult.classList.remove('hidden');
+                DOM.header.classList.add('-translate-y-20', 'opacity-0');
+                DOM.footer.classList.remove('translate-y-20', 'opacity-0');
+                showFinalResults();
+            }
+        }
+
+        function startCountdownSequence() {
+            let count = 3;
+            DOM.countdownNumber.innerText = count;
+            sfx.playTick();
+
+            const timer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    DOM.countdownNumber.innerText = count;
+                    sfx.playTick();
+                } else if (count === 0) {
+                    DOM.countdownNumber.innerText = "เริ่ม!";
+                    sfx.playCorrect();
+                } else {
+                    clearInterval(timer);
+                    changeState('playing');
+                }
+            }, 1000);
+        }
+
+        function setupNewGameRound() {
+            STATE.score = 0;
+            STATE.correctCount = 0;
+            STATE.currentQuestionIndex = 0;
+            
+            const shuffled = [...QUESTIONS_DATABASE].sort(() => 0.5 - Math.random());
+            STATE.roundQuestions = shuffled.slice(0, 5);
+
+            DOM.score.innerText = "000";
+            loadQuestion(0);
+        }
+
+        function loadQuestion(index) {
+            STATE.currentQuestionIndex = index;
+            STATE.selectedAnswerThisRound = false;
+            
+            const currentQ = STATE.roundQuestions[index];
+            
+            DOM.questionText.innerText = currentQ.q;
+            DOM.progressDisplay.innerText = `${index + 1} / 5`;
+
+            DOM.ansBtns.forEach((btn, idx) => {
+                const ansText = btn.querySelector('.ans-text');
+                ansText.innerText = currentQ.a[idx];
+
+                btn.className = "ans-btn glass-panel p-5 rounded-2xl border-2 border-slate-700/50 hover:border-emerald-400 flex flex-col items-center justify-center transition-all duration-200 transform hover:scale-[1.01] active:scale-95 group relative overflow-hidden min-h-[90px] shadow-lg";
+                btn.disabled = false;
+            });
+
+            DOM.ansBtns.forEach((btn, idx) => {
+                btn.onclick = null;
+                btn.onclick = () => {
+                    if (!STATE.selectedAnswerThisRound) {
+                        selectAnswer(idx);
+                    }
+                };
+            });
+
+            STATE.timer = STATE.maxTimer;
+            DOM.timerProgress.style.width = "100%";
+            DOM.timerProgress.className = "h-full bg-gradient-to-r from-emerald-400 via-teal-400 to-indigo-500 rounded-full transition-all duration-100 ease-linear";
+
+            if (STATE.timerIntervalId) clearInterval(STATE.timerIntervalId);
+
+            STATE.lastTickTime = Date.now();
+            STATE.timerIntervalId = setInterval(() => {
+                if (STATE.status !== 'playing' || STATE.selectedAnswerThisRound) {
+                    clearInterval(STATE.timerIntervalId);
+                    return;
+                }
+
+                STATE.timer -= 0.1;
+                const percent = (STATE.timer / STATE.maxTimer) * 100;
+                DOM.timerProgress.style.width = `${percent}%`;
+
+                if (STATE.timer <= 3.5) {
+                    DOM.timerProgress.className = "h-full bg-rose-500 rounded-full transition-all duration-100 ease-linear shadow-[0_0_10px_rgba(239,68,68,0.5)]";
+                }
+
+                if (STATE.timer > 0 && STATE.timer <= 3.0 && Math.abs((STATE.timer * 10) % 10) < 0.1) {
+                    sfx.playTick();
+                }
+
+                if (STATE.timer <= 0) {
+                    clearInterval(STATE.timerIntervalId);
+                    selectAnswer(-1);
+                }
+            }, 100);
+        }
+
+        function selectAnswer(btnIndex) {
+            STATE.selectedAnswerThisRound = true;
+            clearInterval(STATE.timerIntervalId);
+
+            DOM.ansBtns.forEach(btn => btn.disabled = true);
+            clearButtonsActiveVisual();
+
+            const currentQ = STATE.roundQuestions[STATE.currentQuestionIndex];
+            const correctText = currentQ.correct;
+
+            let isCorrect = false;
+
+            if (btnIndex !== -1) {
+                const selectedText = currentQ.a[btnIndex];
+                if (selectedText === correctText) {
+                    isCorrect = true;
+                }
+            }
+
+            if (isCorrect) {
+                sfx.playCorrect();
+                STATE.correctCount++;
+                
+                const speedBonus = Math.round(STATE.timer * 10);
+                const scoreGained = 100 + speedBonus;
+                STATE.score += scoreGained;
+
+                DOM.score.innerText = STATE.score.toString().padStart(3, '0');
+                DOM.score.classList.add('scale-125', 'text-emerald-400');
+                setTimeout(() => {
+                    DOM.score.classList.remove('scale-125', 'text-emerald-400');
+                }, 400);
+
+                DOM.ansBtns[btnIndex].classList.remove('glass-panel');
+                DOM.ansBtns[btnIndex].classList.add('bg-emerald-950/60', 'border-emerald-500', 'neon-border-correct', 'scale-105');
+            } else {
+                sfx.playWrong();
+                
+                DOM.questionText.classList.add('animate-shake');
+                setTimeout(() => DOM.questionText.classList.remove('animate-shake'), 500);
+
+                if (btnIndex !== -1) {
+                    DOM.ansBtns[btnIndex].classList.remove('glass-panel');
+                    DOM.ansBtns[btnIndex].classList.add('bg-rose-950/60', 'border-rose-500', 'neon-border-wrong');
+                }
+
+                const correctIdx = currentQ.a.indexOf(correctText);
+                if (correctIdx !== -1) {
+                    DOM.ansBtns[correctIdx].classList.remove('glass-panel');
+                    DOM.ansBtns[correctIdx].classList.add('border-emerald-500', 'bg-emerald-950/40');
+                }
+            }
+
+            setTimeout(() => {
+                const nextIdx = STATE.currentQuestionIndex + 1;
+                if (nextIdx < 5) {
+                    loadQuestion(nextIdx);
+                } else {
+                    changeState('result');
+                }
+            }, 1800);
+        }
+
+        // ==========================================
+        // 8. สรุปคะแนนเร้าอารมณ์และมอบตำแหน่งชีววิทยาสากล (Result Panel)
+        // ==========================================
+        function showFinalResults() {
+            sfx.playVictory();
+            confetti.start();
+
+            let badge = "C";
+            let title = "ผู้เริ่มทดลองวิถีชีวภาพ 🌱";
+            let subtitle = "ความรู้ชีววิทยาของคุณอยู่ในเกณฑ์ปานกลาง ลองวิเคราะห์และสเกนมือใหม่อีกครั้งเพื่อก้าวขึ้นสู่ระดับที่สูงขึ้น!";
+            let badgeColor = "from-amber-500 to-yellow-600 shadow-yellow-500/20";
+
+            if (STATE.correctCount === 5) {
+                badge = "S";
+                title = "อัจฉริยะนักชีวะพันธุศาสตร์! 🧬🔬";
+                subtitle = "เก่งกาจรอบรู้ขีดสุด! ตอบถูกสมบูรณ์แบบทั้ง 5 ข้อในเวลาอันสั้น เป็นผู้เชี่ยวชาญด้านวิทยาศาสตร์ชีวิตอย่างแท้จริง!";
+                badgeColor = "from-emerald-400 via-teal-500 to-cyan-500 shadow-emerald-500/30";
+            } else if (STATE.correctCount === 4) {
+                badge = "A";
+                title = "นักวิจัยเทคโนโลยีชีวภาพชั้นนำ 🧪✨";
+                subtitle = "ยอดเยี่ยมมาก! ความรู้เรื่องระบบธรรมชาติของเซลล์และชีวโมเลกุลของคุณสูงล้ำเหลือเกิน!";
+                badgeColor = "from-green-400 to-emerald-500 shadow-green-500/20";
+            } else if (STATE.correctCount === 3) {
+                badge = "B";
+                title = "นักศึกษาคณะแพทยศาสตร์รุ่นเยาว์ 🩺";
+                subtitle = "คะแนนผ่านเกณฑ์ดีเยี่ยม! แสดงให้เห็นถึงความเข้าใจทักษะชีวิตและอวัยวะที่ถูกต้องเป็นส่วนใหญ่";
+                badgeColor = "from-teal-400 to-cyan-600 shadow-cyan-500/20";
+            }
+
+            const badgeEl = DOM.resultBadge;
+            badgeEl.innerText = badge;
+            badgeEl.className = `w-24 h-24 rounded-full bg-gradient-to-tr ${badgeColor} flex items-center justify-center text-4xl mb-4 font-black text-white border-2 border-white/20 animate-bounce shadow-lg`;
+
+            document.getElementById('result-title').innerText = title;
+            document.getElementById('result-subtitle').innerText = subtitle;
+            document.getElementById('result-correct').innerText = `${STATE.correctCount} / 5 ข้อ`;
+            document.getElementById('result-score').innerText = `${STATE.score} คะแนน`;
+        }
+
+        window.onload = function() {
+            initMediaPipe();
+        };
+    </script>
+
+    <!-- คลาส Tailwind พิเศษสำหรับการเคลื่อนไหวสั่นและนับถอยหลัง -->
+    <style>
+        @keyframes ping-slow {
+            0% { transform: scale(1); opacity: 1; }
+            70%, 100% { transform: scale(1.1); opacity: 0.2; }
+        }
+        .animate-ping-slow {
+            animation: ping-slow 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-10px); }
+            20%, 40%, 60%, 80% { transform: translateX(10px); }
+        }
+        .animate-shake {
+            animation: shake 0.5s ease-in-out;
+        }
+    </style>
+</body>
+</html>
